@@ -41,12 +41,16 @@ makes Z3 run out of time.
 What this project needed and Accord did not offer, as of `7b1a6fe`:
 
 - `accord build` refuses imports between packages, so `space3d` is a file in the
-  same folder rather than a package of its own.
+  same folder rather than a package of its own
+  ([accord#211](https://github.com/sequelcore/accord/issues/211)).
 - `accord build` refuses a `requires` that calls a spec function, so the bounds
-  are written out in each `requires`.
+  are written out in each `requires`
+  ([accord#212](https://github.com/sequelcore/accord/issues/212)).
 - An `ensures` equating degree-4 products (squared lengths times squared lengths)
-  times out in Z3, even when the body has the same shape.
-- No number type other than integers, and no division.
+  times out in Z3, even when the body has the same shape
+  ([accord#213](https://github.com/sequelcore/accord/issues/213)).
+- No number type other than integers, and no division (in stage 13's scope,
+  [accord#142](https://github.com/sequelcore/accord/issues/142)).
 
 ## Build
 

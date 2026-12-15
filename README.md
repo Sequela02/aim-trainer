@@ -58,8 +58,32 @@ What this project needed and Accord did not offer, as of `7b1a6fe`:
 - An `ensures` equating degree-4 products (squared lengths times squared lengths)
   times out in Z3, even when the body has the same shape
   ([accord#213](https://github.com/sequelcore/accord/issues/213)).
+- The explorer gives up on an event whose arguments have many combinations, so
+  target positions and shot directions are on coarser grids than the geometry
+  needs ([accord#214](https://github.com/sequelcore/accord/issues/214)).
+- Naming a value `length` fails with only "expected a name"
+  ([accord#215](https://github.com/sequelcore/accord/issues/215)).
+- Native code builds only executables, so a native host can't call the rules
+  the way this page calls the TypeScript
+  ([accord#216](https://github.com/sequelcore/accord/issues/216)).
 - No number type other than integers, and no division (in stage 13's scope,
-  [accord#142](https://github.com/sequelcore/accord/issues/142)).
+  [accord#142](https://github.com/sequelcore/accord/issues/142#issuecomment-7729558993)).
+
+## Measurements
+
+Browser baseline, 2026-12-15, `07fa148`: scripted Chromium at 1920×1080 with the
+frame limit and vsync off, AMD Radeon RX 6600 through Direct3D 11.
+
+| Measure | Value |
+|---|---|
+| Frame rate during a round | 711 fps |
+| Frame time, median / 95th percentile | 0.7 ms / 2.7 ms |
+| `tick` (every frame), generated TypeScript in Node | 1.3 µs |
+| `start` + `spawn` + `shoot` | 3.4 µs |
+
+Drawing takes nearly all of each frame; the rules take about 0.02% of a 144 Hz
+frame. Input latency was not measured. With software rendering (SwiftShader, no
+GPU) the page is unplayable, about 1 fps.
 
 ## Build
 

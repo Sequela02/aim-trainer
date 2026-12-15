@@ -1,35 +1,44 @@
 # aim-trainer
 
-A browser aim trainer whose game rules are written in
+A 3D browser aim trainer whose game rules are written in
 [Accord](https://github.com/sequelcore/accord) and proved before they run.
 
-Targets appear one at a time; click them before the clock runs out. A hit is
+You stand in a range and turn with the mouse. Spherical targets appear one at a
+time, 6 to 9 m away; click to shoot them before the clock runs out. A hit is
 worth 100 points plus 10 for each hit already in the streak, up to 200. You
-choose the target size and a round of 15, 30 or 60 seconds, and the page keeps
-your best score for each pair.
+choose the target size, a round of 15, 30 or 60 seconds and the mouse
+sensitivity, and the page keeps your best score for each size and length. It
+needs a mouse.
 
 ## What is proved
 
 [`rules/round.accord`](rules/round.accord) holds the round as an Accord
-machine. `accord check` proves, with the Z3 and cvc5 solvers, that every
-reachable state keeps these invariants:
+machine. A shot is a direction from the eye, and the machine decides whether it
+passes through the target with `space3d`'s `ray_hits_sphere`. `accord check`
+proves, with the Z3 and cvc5 solvers, that every reachable state keeps these
+invariants:
 
 - hits never exceed shots;
 - a miss never scores, and the score stays between 100 and 200 per hit;
 - the clock stays between zero and the round's length, and the round is over
   exactly when it reaches zero;
-- a target is always inside the arena, and none is left once the round is over;
-- no arithmetic overflows `i32`.
+- a target is always inside the range, and none is left once the round is over;
+- no arithmetic overflows `i32` or `i64`.
 
-The page around the rules ([`web/game.js`](web/game.js)) draws, reads the mouse,
-picks random target positions and keeps time. It is not proved: every change to
+Targets sit on a 10 cm grid and a shot is `(dx, dy, -500)`, so each event has
+few enough arguments for Accord's explorer to try them all and confirm that
+every event can happen.
+
+The page around the rules ([`web/game.js`](web/game.js)) draws the range with
+[Three.js](https://threejs.org), turns the mouse's movement into a view
+direction, picks random target positions and keeps time. It is not proved: every change to
 the round goes through the generated machine, whose functions refuse a call
 that breaks the rules' preconditions.
 
 ## space3d
 
-[`rules/space3d.accord`](rules/space3d.accord) is integer 3D math in millimetres
-for a 3D version of the trainer: `Vec3`, squared lengths, and `ray_hits_sphere`,
+[`rules/space3d.accord`](rules/space3d.accord) is integer 3D math in millimetres:
+`Vec3`, squared lengths, and `ray_hits_sphere`,
 whether a shot from the eye along a direction passes within a target's radius.
 Every product is proved to fit `i64`. The contract proves that an eye inside the
 sphere hits and that a sphere behind the eye misses; the case of a sphere ahead
@@ -54,13 +63,14 @@ What this project needed and Accord did not offer, as of `7b1a6fe`:
 
 ## Build
 
-You need Node.js 23.2 or later and a built checkout of Accord with its solvers
+You need Node.js (built with 24) and a built checkout of Accord with its solvers
 (`cargo build`, then `scripts/install-solvers.sh`).
 
 ```sh
+npm install
 ACCORD_REPO=/path/to/accord . ./env.sh
-node build.mjs              # prove the rules, regenerate web/generated/round.ts, bundle
-node build.mjs --bundle-only  # bundle the round.ts already generated
+node build.mjs              # prove the rules, regenerate web/generated, bundle
+node build.mjs --bundle-only  # bundle the web/generated already there
 ```
 
 `accord build` writes nothing unless every obligation is proved and every
@@ -73,5 +83,6 @@ experimental, and a later revision may reject or change these rules.
 
 ## Licenses
 
+Three.js is under the MIT license and is bundled into `dist/index.html`.
 Barlow and Barlow Condensed are under the SIL Open Font License 1.1
 ([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)).

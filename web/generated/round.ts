@@ -10,6 +10,12 @@
 
 export type Phase = "running" | "over";
 
+type Vec3$ = {
+  readonly x: bigint;
+  readonly y: bigint;
+  readonly z: bigint;
+};
+
 export type Round = {
   readonly phase: Phase;
   readonly radius: number;
@@ -18,6 +24,7 @@ export type Round = {
   readonly hasTarget: boolean;
   readonly targetX: number;
   readonly targetY: number;
+  readonly targetZ: number;
   readonly shots: number;
   readonly hits: number;
   readonly score: number;
@@ -29,15 +36,15 @@ function checkRound$(where$: string, state$: Round): Round {
   if (typeof state$ !== "object" || state$ === null) {
     throw new TypeError(`${where$}: state must be a Round`);
   }
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = state$;
+  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak } = state$;
   if (!["running", "over"].includes(phase)) {
     throw new TypeError(`${where$}: state.phase must be a Phase`);
   }
   if (typeof radius !== "number") {
-    throw new TypeError(`${where$}: state.radius must be an i32`);
+    throw new TypeError(`${where$}: state.radius must be an i64`);
   }
-  if (!Number.isInteger(radius) || radius < -2147483648 || radius > 2147483647) {
-    throw new RangeError(`${where$}: state.radius must be an i32`);
+  if (!Number.isSafeInteger(radius)) {
+    throw new RangeError(`${where$}: state.radius must be a safe integer`);
   }
   if (typeof durationMs !== "number") {
     throw new TypeError(`${where$}: state.durationMs must be an i32`);
@@ -55,16 +62,22 @@ function checkRound$(where$: string, state$: Round): Round {
     throw new TypeError(`${where$}: state.hasTarget must be a Bool`);
   }
   if (typeof targetX !== "number") {
-    throw new TypeError(`${where$}: state.targetX must be an i32`);
+    throw new TypeError(`${where$}: state.targetX must be an i64`);
   }
-  if (!Number.isInteger(targetX) || targetX < -2147483648 || targetX > 2147483647) {
-    throw new RangeError(`${where$}: state.targetX must be an i32`);
+  if (!Number.isSafeInteger(targetX)) {
+    throw new RangeError(`${where$}: state.targetX must be a safe integer`);
   }
   if (typeof targetY !== "number") {
-    throw new TypeError(`${where$}: state.targetY must be an i32`);
+    throw new TypeError(`${where$}: state.targetY must be an i64`);
   }
-  if (!Number.isInteger(targetY) || targetY < -2147483648 || targetY > 2147483647) {
-    throw new RangeError(`${where$}: state.targetY must be an i32`);
+  if (!Number.isSafeInteger(targetY)) {
+    throw new RangeError(`${where$}: state.targetY must be a safe integer`);
+  }
+  if (typeof targetZ !== "number") {
+    throw new TypeError(`${where$}: state.targetZ must be an i64`);
+  }
+  if (!Number.isSafeInteger(targetZ)) {
+    throw new RangeError(`${where$}: state.targetZ must be a safe integer`);
   }
   if (typeof shots !== "number") {
     throw new TypeError(`${where$}: state.shots must be an i32`);
@@ -111,24 +124,24 @@ function checkRound$(where$: string, state$: Round): Round {
   if (!((phase === "over") === (BigInt(timeLeftMs) === 0n))) {
     throw new RangeError(`${where$}: state breaks invariant over_means_out_of_time: (phase == Over) == (time_left_ms == 0)`);
   }
-  if (!(!hasTarget || ((((BigInt(radius) <= BigInt(targetX)) && (BigInt(targetX) <= (1000n - BigInt(radius)))) && (BigInt(radius) <= BigInt(targetY))) && (BigInt(targetY) <= (625n - BigInt(radius)))))) {
-    throw new RangeError(`${where$}: state breaks invariant target_inside_arena: has_target implies (radius <= target_x and target_x <= 1000 - radius and radius <= target_y and target_y <= 625 - radius)`);
+  if (!((((((-2500n <= BigInt(targetX)) && (BigInt(targetX) <= 2500n)) && (-1200n <= BigInt(targetY))) && (BigInt(targetY) <= 1200n)) && (-9000n <= BigInt(targetZ))) && (BigInt(targetZ) <= -6000n))) {
+    throw new RangeError(`${where$}: state breaks invariant target_in_range: -2500 <= target_x and target_x <= 2500 and -1200 <= target_y and target_y <= 1200 and -9000 <= target_z and target_z <= -6000`);
   }
   if (!(!(phase === "over") || !hasTarget)) {
     throw new RangeError(`${where$}: state breaks invariant over_has_no_target: phase == Over implies not has_target`);
   }
-  if (!((((10n <= BigInt(radius)) && (BigInt(radius) <= 80n)) && (5000n <= BigInt(durationMs))) && (BigInt(durationMs) <= 120000n))) {
-    throw new RangeError(`${where$}: state breaks helper invariant settings_fixed: 10 <= radius and radius <= 80 and 5000 <= duration_ms and duration_ms <= 120000`);
+  if (!((((150n <= BigInt(radius)) && (BigInt(radius) <= 300n)) && (5000n <= BigInt(durationMs))) && (BigInt(durationMs) <= 120000n))) {
+    throw new RangeError(`${where$}: state breaks helper invariant settings_fixed: 150 <= radius and radius <= 300 and 5000 <= duration_ms and duration_ms <= 120000`);
   }
-  return { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak };
+  return { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak };
 }
 
-export function start(targetRadius: number, roundSeconds: number): Round {
-  if (typeof targetRadius !== "number") {
-    throw new TypeError("start: targetRadius must be an i32");
+export function start(targetRadiusMm: number, roundSeconds: number): Round {
+  if (typeof targetRadiusMm !== "number") {
+    throw new TypeError("start: targetRadiusMm must be an i64");
   }
-  if (!Number.isInteger(targetRadius) || targetRadius < -2147483648 || targetRadius > 2147483647) {
-    throw new RangeError("start: targetRadius must be an i32");
+  if (!Number.isSafeInteger(targetRadiusMm)) {
+    throw new RangeError("start: targetRadiusMm must be a safe integer");
   }
   if (typeof roundSeconds !== "number") {
     throw new TypeError("start: roundSeconds must be an i32");
@@ -136,68 +149,82 @@ export function start(targetRadius: number, roundSeconds: number): Round {
   if (!Number.isInteger(roundSeconds) || roundSeconds < -2147483648 || roundSeconds > 2147483647) {
     throw new RangeError("start: roundSeconds must be an i32");
   }
-  if (!((10n <= BigInt(targetRadius)) && (BigInt(targetRadius) <= 80n))) {
-    throw new RangeError("start: requires 10 <= target_radius and target_radius <= 80");
+  if (!(((BigInt(targetRadiusMm) === 150n) || (BigInt(targetRadiusMm) === 220n)) || (BigInt(targetRadiusMm) === 300n))) {
+    throw new RangeError("start: requires target_radius_mm == 150 or target_radius_mm == 220 or target_radius_mm == 300");
   }
   if (!((5n <= BigInt(roundSeconds)) && (BigInt(roundSeconds) <= 120n))) {
     throw new RangeError("start: requires 5 <= round_seconds and round_seconds <= 120");
   }
-  return start$(targetRadius, roundSeconds);
+  const result = start$(BigInt(targetRadiusMm), roundSeconds);
+  if (!Number.isSafeInteger(result.radius) || !Number.isSafeInteger(result.targetX) || !Number.isSafeInteger(result.targetY) || !Number.isSafeInteger(result.targetZ)) {
+    throw new RangeError("start: the state has a field that is not a safe integer");
+  }
+  return result;
 }
 
-function start$(targetRadius: number, roundSeconds: number): Round {
-  return { phase: "running", radius: targetRadius, durationMs: roundSeconds * 1000, timeLeftMs: roundSeconds * 1000, hasTarget: false, targetX: 0, targetY: 0, shots: 0, hits: 0, score: 0, streak: 0, bestStreak: 0 };
+function start$(targetRadiusMm: bigint, roundSeconds: number): Round {
+  return { phase: "running", radius: Number(targetRadiusMm), durationMs: roundSeconds * 1000, timeLeftMs: roundSeconds * 1000, hasTarget: false, targetX: Number(0n), targetY: Number(0n), targetZ: Number(-8000n), shots: 0, hits: 0, score: 0, streak: 0, bestStreak: 0 };
 }
 
-export function spawn(state$: Round, x: number, y: number): Round {
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = checkRound$("spawn", state$);
-  if (typeof x !== "number") {
-    throw new TypeError("spawn: x must be an i32");
+export function spawn(state$: Round, xDm: number, yDm: number, zDm: number): Round {
+  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak } = checkRound$("spawn", state$);
+  if (typeof xDm !== "number") {
+    throw new TypeError("spawn: xDm must be an i64");
   }
-  if (!Number.isInteger(x) || x < -2147483648 || x > 2147483647) {
-    throw new RangeError("spawn: x must be an i32");
+  if (!Number.isSafeInteger(xDm)) {
+    throw new RangeError("spawn: xDm must be a safe integer");
   }
-  if (typeof y !== "number") {
-    throw new TypeError("spawn: y must be an i32");
+  if (typeof yDm !== "number") {
+    throw new TypeError("spawn: yDm must be an i64");
   }
-  if (!Number.isInteger(y) || y < -2147483648 || y > 2147483647) {
-    throw new RangeError("spawn: y must be an i32");
+  if (!Number.isSafeInteger(yDm)) {
+    throw new RangeError("spawn: yDm must be a safe integer");
   }
-  if (!((((0n <= BigInt(x)) && (BigInt(x) <= 1000n)) && (0n <= BigInt(y))) && (BigInt(y) <= 625n))) {
-    throw new RangeError("spawn: requires 0 <= x and x <= 1000 and 0 <= y and y <= 625");
+  if (typeof zDm !== "number") {
+    throw new TypeError("spawn: zDm must be an i64");
+  }
+  if (!Number.isSafeInteger(zDm)) {
+    throw new RangeError("spawn: zDm must be a safe integer");
+  }
+  if (!((-25n <= BigInt(xDm)) && (BigInt(xDm) <= 25n))) {
+    throw new RangeError("spawn: requires -25 <= x_dm and x_dm <= 25");
+  }
+  if (!((-12n <= BigInt(yDm)) && (BigInt(yDm) <= 12n))) {
+    throw new RangeError("spawn: requires -12 <= y_dm and y_dm <= 12");
+  }
+  if (!((-90n <= BigInt(zDm)) && (BigInt(zDm) <= -60n))) {
+    throw new RangeError("spawn: requires -90 <= z_dm and z_dm <= -60");
   }
   if (!((phase === "running") && !hasTarget)) {
     throw new RangeError("spawn: requires phase == Running and not has_target");
   }
-  if (!((BigInt(radius) <= BigInt(x)) && (BigInt(x) <= (1000n - BigInt(radius))))) {
-    throw new RangeError("spawn: requires radius <= x and x <= 1000 - radius");
+  const result = spawn$(phase, BigInt(radius), durationMs, timeLeftMs, hasTarget, BigInt(targetX), BigInt(targetY), BigInt(targetZ), shots, hits, score, streak, bestStreak, BigInt(xDm), BigInt(yDm), BigInt(zDm));
+  if (!Number.isSafeInteger(result.radius) || !Number.isSafeInteger(result.targetX) || !Number.isSafeInteger(result.targetY) || !Number.isSafeInteger(result.targetZ)) {
+    throw new RangeError("spawn: the state has a field that is not a safe integer");
   }
-  if (!((BigInt(radius) <= BigInt(y)) && (BigInt(y) <= (625n - BigInt(radius))))) {
-    throw new RangeError("spawn: requires radius <= y and y <= 625 - radius");
-  }
-  return spawn$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak, x, y);
+  return result;
 }
 
-function spawn$(phase: Phase, radius: number, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: number, targetY: number, shots: number, hits: number, score: number, streak: number, bestStreak: number, x: number, y: number): Round {
-  return { phase: phase, radius: radius, durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: true, targetX: x, targetY: y, shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
+function spawn$(phase: Phase, radius: bigint, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: bigint, targetY: bigint, targetZ: bigint, shots: number, hits: number, score: number, streak: number, bestStreak: number, xDm: bigint, yDm: bigint, zDm: bigint): Round {
+  return { phase: phase, radius: Number(radius), durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: true, targetX: Number(xDm * 100n), targetY: Number(yDm * 100n), targetZ: Number(zDm * 100n), shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
 }
 
-export function shoot(state$: Round, x: number, y: number): Round {
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = checkRound$("shoot", state$);
-  if (typeof x !== "number") {
-    throw new TypeError("shoot: x must be an i32");
+export function shoot(state$: Round, dx: number, dy: number): Round {
+  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak } = checkRound$("shoot", state$);
+  if (typeof dx !== "number") {
+    throw new TypeError("shoot: dx must be an i64");
   }
-  if (!Number.isInteger(x) || x < -2147483648 || x > 2147483647) {
-    throw new RangeError("shoot: x must be an i32");
+  if (!Number.isSafeInteger(dx)) {
+    throw new RangeError("shoot: dx must be a safe integer");
   }
-  if (typeof y !== "number") {
-    throw new TypeError("shoot: y must be an i32");
+  if (typeof dy !== "number") {
+    throw new TypeError("shoot: dy must be an i64");
   }
-  if (!Number.isInteger(y) || y < -2147483648 || y > 2147483647) {
-    throw new RangeError("shoot: y must be an i32");
+  if (!Number.isSafeInteger(dy)) {
+    throw new RangeError("shoot: dy must be a safe integer");
   }
-  if (!((((0n <= BigInt(x)) && (BigInt(x) <= 1000n)) && (0n <= BigInt(y))) && (BigInt(y) <= 625n))) {
-    throw new RangeError("shoot: requires 0 <= x and x <= 1000 and 0 <= y and y <= 625");
+  if (!((((-300n <= BigInt(dx)) && (BigInt(dx) <= 300n)) && (-200n <= BigInt(dy))) && (BigInt(dy) <= 200n))) {
+    throw new RangeError("shoot: requires -300 <= dx and dx <= 300 and -200 <= dy and dy <= 200");
   }
   if (!(phase === "running")) {
     throw new RangeError("shoot: requires phase == Running");
@@ -205,20 +232,24 @@ export function shoot(state$: Round, x: number, y: number): Round {
   if (!(BigInt(shots) < 1000000n)) {
     throw new RangeError("shoot: requires shots < 1000000");
   }
-  return shoot$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak, x, y);
+  const result = shoot$(phase, BigInt(radius), durationMs, timeLeftMs, hasTarget, BigInt(targetX), BigInt(targetY), BigInt(targetZ), shots, hits, score, streak, bestStreak, BigInt(dx), BigInt(dy));
+  if (!Number.isSafeInteger(result.radius) || !Number.isSafeInteger(result.targetX) || !Number.isSafeInteger(result.targetY) || !Number.isSafeInteger(result.targetZ)) {
+    throw new RangeError("shoot: the state has a field that is not a safe integer");
+  }
+  return result;
 }
 
-function shoot$(phase: Phase, radius: number, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: number, targetY: number, shots: number, hits: number, score: number, streak: number, bestStreak: number, x: number, y: number): Round {
-  if (!hasTarget) return { phase: phase, radius: radius, durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: hasTarget, targetX: targetX, targetY: targetY, shots: shots + 1, hits: hits, score: score, streak: 0, bestStreak: bestStreak };
-  if (hitsTarget$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak, x, y)) {
-    const gained = nextHitPoints$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak);
-    return { phase: phase, radius: radius, durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: false, targetX: targetX, targetY: targetY, shots: shots + 1, hits: hits + 1, score: score + gained, streak: streak + 1, bestStreak: ((streak + 1) > bestStreak) ? (streak + 1) : bestStreak };
+function shoot$(phase: Phase, radius: bigint, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: bigint, targetY: bigint, targetZ: bigint, shots: number, hits: number, score: number, streak: number, bestStreak: number, dx: bigint, dy: bigint): Round {
+  if (!hasTarget) return { phase: phase, radius: Number(radius), durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: hasTarget, targetX: Number(targetX), targetY: Number(targetY), targetZ: Number(targetZ), shots: shots + 1, hits: hits, score: score, streak: 0, bestStreak: bestStreak };
+  if (rayHitsSphere$({ x: 0n, y: 0n, z: 0n }, { x: dx, y: dy, z: -500n }, { x: targetX, y: targetY, z: targetZ }, radius)) {
+    const gained = nextHitPoints$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak);
+    return { phase: phase, radius: Number(radius), durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: false, targetX: Number(targetX), targetY: Number(targetY), targetZ: Number(targetZ), shots: shots + 1, hits: hits + 1, score: score + gained, streak: streak + 1, bestStreak: ((streak + 1) > bestStreak) ? (streak + 1) : bestStreak };
   }
-  return { phase: phase, radius: radius, durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: hasTarget, targetX: targetX, targetY: targetY, shots: shots + 1, hits: hits, score: score, streak: 0, bestStreak: bestStreak };
+  return { phase: phase, radius: Number(radius), durationMs: durationMs, timeLeftMs: timeLeftMs, hasTarget: hasTarget, targetX: Number(targetX), targetY: Number(targetY), targetZ: Number(targetZ), shots: shots + 1, hits: hits, score: score, streak: 0, bestStreak: bestStreak };
 }
 
 export function tick(state$: Round, ms: number): Round {
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = checkRound$("tick", state$);
+  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak } = checkRound$("tick", state$);
   if (typeof ms !== "number") {
     throw new TypeError("tick: ms must be an i32");
   }
@@ -231,46 +262,39 @@ export function tick(state$: Round, ms: number): Round {
   if (!(phase === "running")) {
     throw new RangeError("tick: requires phase == Running");
   }
-  return tick$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak, ms);
+  const result = tick$(phase, BigInt(radius), durationMs, timeLeftMs, hasTarget, BigInt(targetX), BigInt(targetY), BigInt(targetZ), shots, hits, score, streak, bestStreak, ms);
+  if (!Number.isSafeInteger(result.radius) || !Number.isSafeInteger(result.targetX) || !Number.isSafeInteger(result.targetY) || !Number.isSafeInteger(result.targetZ)) {
+    throw new RangeError("tick: the state has a field that is not a safe integer");
+  }
+  return result;
 }
 
-function tick$(phase: Phase, radius: number, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: number, targetY: number, shots: number, hits: number, score: number, streak: number, bestStreak: number, ms: number): Round {
-  if (ms >= timeLeftMs) return { phase: "over", radius: radius, durationMs: durationMs, timeLeftMs: 0, hasTarget: false, targetX: targetX, targetY: targetY, shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
-  return { phase: phase, radius: radius, durationMs: durationMs, timeLeftMs: timeLeftMs - ms, hasTarget: hasTarget, targetX: targetX, targetY: targetY, shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
-}
-
-export function hitsTarget(state$: Round, x: number, y: number): boolean {
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = checkRound$("hitsTarget", state$);
-  if (typeof x !== "number") {
-    throw new TypeError("hitsTarget: x must be an i32");
-  }
-  if (!Number.isInteger(x) || x < -2147483648 || x > 2147483647) {
-    throw new RangeError("hitsTarget: x must be an i32");
-  }
-  if (typeof y !== "number") {
-    throw new TypeError("hitsTarget: y must be an i32");
-  }
-  if (!Number.isInteger(y) || y < -2147483648 || y > 2147483647) {
-    throw new RangeError("hitsTarget: y must be an i32");
-  }
-  if (!(hasTarget)) {
-    throw new RangeError("hitsTarget: requires has_target");
-  }
-  if (!((((0n <= BigInt(x)) && (BigInt(x) <= 1000n)) && (0n <= BigInt(y))) && (BigInt(y) <= 625n))) {
-    throw new RangeError("hitsTarget: requires 0 <= x and x <= 1000 and 0 <= y and y <= 625");
-  }
-  return hitsTarget$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak, x, y);
-}
-
-function hitsTarget$(phase: Phase, radius: number, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: number, targetY: number, shots: number, hits: number, score: number, streak: number, bestStreak: number, x: number, y: number): boolean {
-  return ((dx) => ((dy) => ((dx * dx) + (dy * dy)) <= (radius * radius))(y - targetY))(x - targetX);
+function tick$(phase: Phase, radius: bigint, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: bigint, targetY: bigint, targetZ: bigint, shots: number, hits: number, score: number, streak: number, bestStreak: number, ms: number): Round {
+  if (ms >= timeLeftMs) return { phase: "over", radius: Number(radius), durationMs: durationMs, timeLeftMs: 0, hasTarget: false, targetX: Number(targetX), targetY: Number(targetY), targetZ: Number(targetZ), shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
+  return { phase: phase, radius: Number(radius), durationMs: durationMs, timeLeftMs: timeLeftMs - ms, hasTarget: hasTarget, targetX: Number(targetX), targetY: Number(targetY), targetZ: Number(targetZ), shots: shots, hits: hits, score: score, streak: streak, bestStreak: bestStreak };
 }
 
 export function nextHitPoints(state$: Round): number {
-  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak } = checkRound$("nextHitPoints", state$);
-  return nextHitPoints$(phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, shots, hits, score, streak, bestStreak);
+  const { phase, radius, durationMs, timeLeftMs, hasTarget, targetX, targetY, targetZ, shots, hits, score, streak, bestStreak } = checkRound$("nextHitPoints", state$);
+  return nextHitPoints$(phase, BigInt(radius), durationMs, timeLeftMs, hasTarget, BigInt(targetX), BigInt(targetY), BigInt(targetZ), shots, hits, score, streak, bestStreak);
 }
 
-function nextHitPoints$(phase: Phase, radius: number, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: number, targetY: number, shots: number, hits: number, score: number, streak: number, bestStreak: number): number {
+function nextHitPoints$(phase: Phase, radius: bigint, durationMs: number, timeLeftMs: number, hasTarget: boolean, targetX: bigint, targetY: bigint, targetZ: bigint, shots: number, hits: number, score: number, streak: number, bestStreak: number): number {
   return (streak >= 10) ? 200 : (100 + (10 * streak));
+}
+
+function spanSquared$(a: Vec3$): bigint {
+  return ((a.x * a.x) + (a.y * a.y)) + (a.z * a.z);
+}
+
+function aimSquared$(d: Vec3$): bigint {
+  return ((d.x * d.x) + (d.y * d.y)) + (d.z * d.z);
+}
+
+function along$(to: Vec3$, d: Vec3$): bigint {
+  return ((to.x * d.x) + (to.y * d.y)) + (to.z * d.z);
+}
+
+function rayHitsSphere$(eye: Vec3$, direction: Vec3$, center: Vec3$, radius: bigint): boolean {
+  return ((to) => ((near) => ((ahead) => ((reach) => (near <= (radius * radius)) || ((ahead >= 0n) && (((near * reach) - (ahead * ahead)) <= ((radius * radius) * reach))))(aimSquared$(direction)))(along$(to, direction)))(spanSquared$(to)))({ x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z });
 }

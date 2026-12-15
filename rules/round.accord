@@ -1,21 +1,29 @@
 /// Where a round stands.
 pub enum Phase { Running, Over }
 
-/// One timed aim-training round: a single target at a time, shot at by clicks.
+/// One timed aim-training round in 3D: a single spherical target at a time, shot at
+/// from a fixed eye.
 ///
-/// The arena is 1000 by 625 units, x to the right and y down from the top-left
-/// corner; the page scales it to the screen.
+/// Lengths are millimetres. The eye is at the origin, looking down -z, with y up.
+/// Targets stand in a box ahead of it, on a 10 cm grid: x within ±2.5 m, y within
+/// ±1.2 m and z between 6 m and 9 m away. The page chooses where.
+///
+/// A shot is a direction (dx, dy, -500): 500 units forward and dx, dy across, so
+/// it covers every direction within about 31° sideways and 21° up or down of
+/// straight ahead, which includes every target. Each event's arguments stay few
+/// enough for the explorer to try them all.
 pub machine Round {
-    intent "Score clicks on one target at a time until the clock runs out, never scoring a miss and never placing a target outside the arena."
+    intent "Score shots at one target at a time until the clock runs out, counting a shot as a hit only when it passes through the target, and never placing a target outside the range."
 
     state {
         phase: Phase,
-        radius: i32,
+        radius: i64,
         duration_ms: i32,
         time_left_ms: i32,
         has_target: Bool,
-        target_x: i32,
-        target_y: i32,
+        target_x: i64,
+        target_y: i64,
+        target_z: i64,
         shots: i32,
         hits: i32,
         score: i32,
@@ -23,18 +31,19 @@ pub machine Round {
         best_streak: i32,
     }
 
-    init start(target_radius: i32, round_seconds: i32)
-        requires 10 <= target_radius and target_radius <= 80
+    init start(target_radius_mm: i64, round_seconds: i32)
+        requires target_radius_mm == 150 or target_radius_mm == 220 or target_radius_mm == 300
         requires 5 <= round_seconds and round_seconds <= 120
     {
         next {
             phase: Running,
-            radius: target_radius,
+            radius: target_radius_mm,
             duration_ms: round_seconds * 1000,
             time_left_ms: round_seconds * 1000,
             has_target: false,
             target_x: 0,
             target_y: 0,
+            target_z: -8000,
             shots: 0,
             hits: 0,
             score: 0,
@@ -43,26 +52,26 @@ pub machine Round {
         }
     }
 
-    /// Place the next target; the caller chooses where, wholly inside the arena.
-    event spawn(x: i32, y: i32)
-        requires 0 <= x and x <= 1000 and 0 <= y and y <= 625
+    /// Place the next target, its centre given in decimetres.
+    event spawn(x_dm: i64, y_dm: i64, z_dm: i64)
+        requires -25 <= x_dm and x_dm <= 25
+        requires -12 <= y_dm and y_dm <= 12
+        requires -90 <= z_dm and z_dm <= -60
         requires phase == Running and not has_target
-        requires radius <= x and x <= 1000 - radius
-        requires radius <= y and y <= 625 - radius
     {
-        next { has_target: true, target_x: x, target_y: y }
+        next { has_target: true, target_x: x_dm * 100, target_y: y_dm * 100, target_z: z_dm * 100 }
     }
 
-    /// A click at (x, y). A hit removes the target; a miss, including a click
-    /// while no target is up, breaks the streak.
-    event shoot(x: i32, y: i32)
-        requires 0 <= x and x <= 1000 and 0 <= y and y <= 625
+    /// A shot from the eye along (dx, dy, -500). A hit removes the target; a miss,
+    /// including a shot while no target is up, breaks the streak.
+    event shoot(dx: i64, dy: i64)
+        requires -300 <= dx and dx <= 300 and -200 <= dy and dy <= 200
         requires phase == Running
         requires shots < 1000000
     {
         if not has_target {
             next { shots: shots + 1, streak: 0 }
-        } else if hits_target(x: x, y: y) {
+        } else if ray_hits_sphere(eye: Vec3 { x: 0, y: 0, z: 0 }, direction: Vec3 { x: dx, y: dy, z: -500 }, center: Vec3 { x: target_x, y: target_y, z: target_z }, radius: radius) {
             let gained = next_hit_points()
             next {
                 shots: shots + 1,
@@ -89,17 +98,6 @@ pub machine Round {
         }
     }
 
-    /// Whether a click at (x, y) lands on the target, edge included.
-    fn hits_target(x: i32, y: i32) -> Bool
-        requires has_target
-        requires 0 <= x and x <= 1000 and 0 <= y and y <= 625
-        ensures result == ((x - target_x) * (x - target_x) + (y - target_y) * (y - target_y) <= radius * radius)
-    {
-        let dx = x - target_x
-        let dy = y - target_y
-        dx * dx + dy * dy <= radius * radius
-    }
-
     /// What the next hit is worth: 100, plus 10 for each hit of the current streak, up to 200.
     fn next_hit_points() -> i32
         ensures 100 <= result and result <= 200
@@ -114,41 +112,39 @@ pub machine Round {
     invariant score_earned_by_hits: 100 * hits <= score and score <= 200 * hits
     invariant clock_in_range: 0 <= time_left_ms and time_left_ms <= duration_ms
     invariant over_means_out_of_time: (phase == Over) == (time_left_ms == 0)
-    invariant target_inside_arena: has_target implies (radius <= target_x and target_x <= 1000 - radius and radius <= target_y and target_y <= 625 - radius)
+    invariant target_in_range: -2500 <= target_x and target_x <= 2500 and -1200 <= target_y and target_y <= 1200 and -9000 <= target_z and target_z <= -6000
     invariant over_has_no_target: phase == Over implies not has_target
 
-    helper invariant settings_fixed: 10 <= radius and radius <= 80 and 5000 <= duration_ms and duration_ms <= 120000
+    helper invariant settings_fixed: 150 <= radius and radius <= 300 and 5000 <= duration_ms and duration_ms <= 120000
 }
 
 example Round
-    start(target_radius: 30, round_seconds: 30)
-    spawn(x: 400, y: 300)
-    shoot(x: 410, y: 310)
+    start(target_radius_mm: 220, round_seconds: 30)
+    spawn(x_dm: 0, y_dm: 0, z_dm: -80)
+    shoot(dx: 0, dy: 0)
     gives hits == 1 and shots == 1 and score == 100 and streak == 1 and not has_target
 
 example Round
-    start(target_radius: 30, round_seconds: 30)
-    spawn(x: 400, y: 300)
-    shoot(x: 400, y: 300)
-    spawn(x: 100, y: 100)
-    shoot(x: 500, y: 500)
-    gives hits == 1 and shots == 2 and score == 100 and streak == 0 and best_streak == 1 and has_target
+    start(target_radius_mm: 220, round_seconds: 30)
+    spawn(x_dm: 0, y_dm: 0, z_dm: -80)
+    shoot(dx: 13, dy: 0)
+    gives hits == 1
 
 example Round
-    start(target_radius: 30, round_seconds: 30)
-    spawn(x: 400, y: 300)
-    shoot(x: 430, y: 300)
-    gives hits == 1 and score == 100
+    start(target_radius_mm: 220, round_seconds: 30)
+    spawn(x_dm: 0, y_dm: 0, z_dm: -80)
+    shoot(dx: 14, dy: 0)
+    gives hits == 0 and shots == 1 and has_target
 
 example Round
-    start(target_radius: 30, round_seconds: 30)
-    spawn(x: 400, y: 300)
-    shoot(x: 400, y: 300)
-    shoot(x: 400, y: 300)
+    start(target_radius_mm: 150, round_seconds: 30)
+    spawn(x_dm: 25, y_dm: -12, z_dm: -60)
+    shoot(dx: 208, dy: -100)
+    shoot(dx: 0, dy: 0)
     gives hits == 1 and shots == 2 and streak == 0 and best_streak == 1
 
 example Round
-    start(target_radius: 30, round_seconds: 5)
+    start(target_radius_mm: 220, round_seconds: 5)
     tick(ms: 1000)
     tick(ms: 1000)
     tick(ms: 1000)

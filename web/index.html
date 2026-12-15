@@ -32,7 +32,7 @@ body {
 }
 ::selection { background: var(--signal); color: var(--signal-ink); }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-body[data-screen="playing"] canvas { cursor: none; }
+body[data-screen="playing"], body[data-screen="countdown"] { cursor: none; }
 [hidden] { display: none !important; }
 
 .num { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
@@ -50,6 +50,22 @@ body[data-screen="playing"] canvas { cursor: none; }
 .stat dd { margin: 0; font-size: 30px; line-height: 1.05; }
 .clock { font-size: 56px; line-height: 1; min-width: 3ch; text-align: center; transition: color 200ms; }
 .clock[data-low="true"] { color: var(--signal); }
+
+/* Crosshair and points */
+.crosshair { position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.crosshair i { position: absolute; background: var(--ink); box-shadow: 0 0 0 1px rgba(5, 6, 8, 0.85); transition: background 80ms; }
+.crosshair .h { width: 9px; height: 2px; top: -1px; }
+.crosshair .v { width: 2px; height: 9px; left: -1px; }
+.crosshair .l { left: -14px; } .crosshair .r { left: 5px; }
+.crosshair .t { top: -14px; } .crosshair .b { top: 5px; }
+.crosshair .dot { width: 2px; height: 2px; left: -1px; top: -1px; }
+.crosshair[data-miss="true"] i { background: var(--muted); }
+.crosshair .x { width: 8px; height: 2px; left: -4px; top: -1px; background: var(--signal); box-shadow: none; opacity: 0; }
+.crosshair .x1 { transform: rotate(45deg) translateX(13px); } .crosshair .x2 { transform: rotate(135deg) translateX(13px); }
+.crosshair .x3 { transform: rotate(225deg) translateX(13px); } .crosshair .x4 { transform: rotate(315deg) translateX(13px); }
+.crosshair[data-hit="true"] .x { opacity: 1; }
+.floaters { position: fixed; left: 50%; top: 50%; pointer-events: none; }
+.floater { position: absolute; font-size: 22px; color: var(--ink); white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
 
 /* Overlays */
 .overlay {
@@ -94,6 +110,12 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .primary:hover { background: #ff7247; }
 .secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .secondary:hover { background: #1d222b; }
+.range { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
+.range input { width: 100%; accent-color: var(--signal); }
+.range output { min-width: 5ch; text-align: right; color: var(--ink); }
+.hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.needs-mouse { display: none; margin: 16px 0 0; font-size: 14px; color: var(--ink); }
+@media (hover: none) and (pointer: coarse) { .needs-mouse { display: block; } }
 .best { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 .proof { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 
@@ -122,7 +144,9 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 </style>
 </head>
 <body data-screen="menu">
-<canvas id="arena" aria-label="Shooting range"></canvas>
+<canvas id="arena" aria-label="3D shooting range"></canvas>
+<div id="crosshair" class="crosshair" hidden aria-hidden="true"><i class="h l"></i><i class="h r"></i><i class="v t"></i><i class="v b"></i><i class="dot"></i><i class="x x1"></i><i class="x x2"></i><i class="x x3"></i><i class="x x4"></i></div>
+<div id="floaters" class="floaters" aria-hidden="true"></div>
 
 <header id="hud" class="hud" hidden>
   <dl class="hud-side">
@@ -138,7 +162,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 <section id="menu" class="overlay" aria-labelledby="title">
   <form id="settings" class="card">
     <h1 id="title">Aim Trainer</h1>
-    <p class="lede">Hit each target as fast as you can before the clock runs out. Streaks raise each hit's value; a miss resets them. <kbd>Esc</kbd> ends a round.</p>
+    <p class="lede">Turn with the mouse and click to shoot. Hit each target before the clock runs out; streaks raise each hit's value and a miss resets them. <kbd>Esc</kbd> ends a round.</p>
     <fieldset>
       <legend>Target size</legend>
       <div class="segments">
@@ -155,9 +179,18 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
         <label><input type="radio" name="seconds" value="60"><span>60 s</span></label>
       </div>
     </fieldset>
+    <fieldset>
+      <legend><label for="sens">Sensitivity</label></legend>
+      <div class="range">
+        <input id="sens" name="sens" type="range" min="0.02" max="0.3" step="0.005" value="0.08" aria-describedby="sens-hint">
+        <output id="sens-value" for="sens" class="num">0.080</output>
+      </div>
+      <p id="sens-hint" class="hint">Degrees turned per count of mouse movement.</p>
+    </fieldset>
     <div class="actions"><button type="submit" class="primary">Start round</button></div>
+    <p class="needs-mouse">This trainer needs a mouse: turning and shooting follow its movement and clicks.</p>
     <p id="menu-best" class="best"></p>
-    <p class="proof">Hit detection, scoring, streaks and the clock run on rules written and proved in Accord.</p>
+    <p class="proof">Hit detection, scoring, streaks and the clock run on rules written and proved in Accord. Each shot is a direction; Accord decides whether it passes through the target.</p>
   </form>
 </section>
 

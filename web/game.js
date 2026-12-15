@@ -1,21 +1,25 @@
-// The page around the Accord rules: drawing, input, randomness and timing.
-// Every change to the round goes through the generated, proved `Round` machine.
-import { start, spawn, shoot, tick, nextHitPoints } from "./generated/round.js";
+// The page around the Accord rules: the 3D view, mouse look, randomness and timing.
+// Every change to the round goes through the generated, proved `Round` machine,
+// which decides each hit from the shot's direction.
+import * as THREE from "three";
+import { start, spawn, shoot, tick, nextHitPoints } from "./generated/round.ts";
 
-const ARENA_W = 1000;
-const ARENA_H = 625;
-const HUD_SPACE = 92;
-const MIN_GAP = 140; // units between consecutive targets, so the next one makes you move
-
-const SIZES = { small: 16, medium: 24, large: 36 };
+const SIZES = { small: 150, medium: 220, large: 300 }; // target radius, mm
+const EYE_HEIGHT = 1.6; // metres above the floor
+const H_FOV = 103; // degrees, horizontal
+const MIN_GAP = 0.16; // radians between consecutive targets, so the next one makes you turn
+const YAW_LIMIT = (75 * Math.PI) / 180;
+const PITCH_LIMIT = (60 * Math.PI) / 180;
+const SENS_KEY = "aim-trainer:sensitivity";
 
 const canvas = document.getElementById("arena");
-const ctx = canvas.getContext("2d");
 const body = document.body;
 const els = {
   menu: document.getElementById("menu"),
   form: document.getElementById("settings"),
   best: document.getElementById("menu-best"),
+  sens: document.getElementById("sens"),
+  sensValue: document.getElementById("sens-value"),
   countdown: document.getElementById("countdown"),
   count: document.getElementById("count"),
   hud: document.getElementById("hud"),
@@ -23,6 +27,8 @@ const els = {
   score: document.getElementById("hud-score"),
   accuracy: document.getElementById("hud-accuracy"),
   streak: document.getElementById("hud-streak"),
+  crosshair: document.getElementById("crosshair"),
+  floaters: document.getElementById("floaters"),
   results: document.getElementById("results"),
   resScore: document.getElementById("res-score"),
   resRecord: document.getElementById("res-record"),
@@ -38,26 +44,87 @@ const els = {
 let screen = "menu"; // menu | countdown | playing | results
 let round = null;
 let settings = readSettings();
-let view = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 };
-let pointer = { x: -1, y: -1, inside: false };
+let yaw = 0;
+let pitch = 0;
+let locked = false;
 let last = 0;
 let carry = 0;
 let countdownEnds = 0;
 let spawnedAt = 0;
 let hitTimes = [];
 let effects = [];
-let prev = null;
+let prevAngle = null;
+
+// ---------- the scene ----------
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setClearColor(0x0a0c0f);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
+camera.rotation.order = "YXZ";
+
+// A plain range: the eye at the origin, the floor 1.6 m below it, the back wall 10.5 m away.
+const ROOM = { w: 9, h: 4.2, d: 12, back: -10.5 };
+const room = new THREE.Mesh(
+  new THREE.BoxGeometry(ROOM.w, ROOM.h, ROOM.d),
+  new THREE.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.95, side: THREE.BackSide }),
+);
+room.position.set(0, -EYE_HEIGHT + ROOM.h / 2, ROOM.back + ROOM.d / 2);
+scene.add(room);
+const edges = new THREE.LineSegments(
+  new THREE.EdgesGeometry(room.geometry),
+  new THREE.LineBasicMaterial({ color: 0x2c3440 }),
+);
+edges.position.copy(room.position);
+scene.add(edges);
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(ROOM.w, ROOM.d),
+  new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 1 }),
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, -EYE_HEIGHT + 0.001, ROOM.back + ROOM.d / 2);
+scene.add(floor);
+
+// The ground colour lights faces that look down, so the ceiling reads as a surface.
+scene.add(new THREE.HemisphereLight(0xdfe6f0, 0xa8b0bc, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.4);
+key.position.set(2, 5, 3);
+scene.add(key);
+
+const targetMaterial = new THREE.MeshStandardMaterial({ color: 0xff5b2e, emissive: 0x5a1400, roughness: 0.45 });
+const sphere = new THREE.SphereGeometry(1, 40, 24);
+const target = new THREE.Mesh(sphere, targetMaterial);
+target.visible = false;
+scene.add(target);
 
 // ---------- settings and records ----------
+
+function readSensitivity() {
+  try {
+    const value = Number(localStorage.getItem(SENS_KEY));
+    return value >= 0.02 && value <= 0.3 ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 function readSettings() {
   const data = new FormData(els.form);
   const size = String(data.get("size"));
-  return { size, radius: SIZES[size], seconds: Number(data.get("seconds")) };
+  return {
+    size,
+    radius: SIZES[size],
+    seconds: Number(data.get("seconds")),
+    sens: Number(els.sens.value),
+  };
+}
+
+function showSensitivity() {
+  els.sensValue.textContent = Number(els.sens.value).toFixed(3);
 }
 
 function recordKey(s) {
-  return `aim-trainer:best:${s.size}:${s.seconds}`;
+  return `aim-trainer:best3d:${s.size}:${s.seconds}`;
 }
 
 function readRecord(s) {
@@ -90,22 +157,40 @@ function show(next) {
   els.menu.hidden = next !== "menu";
   els.countdown.hidden = next !== "countdown";
   els.hud.hidden = !(next === "playing" || next === "countdown");
+  els.crosshair.hidden = !(next === "playing" || next === "countdown");
   els.results.hidden = next !== "results";
   if (next === "menu") {
     showMenuRecord();
     els.form.querySelector("button[type=submit]").focus({ preventScroll: true });
   }
   if (next === "results") els.again.focus({ preventScroll: true });
+  if ((next === "menu" || next === "results") && document.pointerLockElement) document.exitPointerLock();
+}
+
+function lockPointer() {
+  // Called from a click or a key press, as browsers require. Without the lock the
+  // round still plays, steered by the mouse's movement inside the window.
+  const request = canvas.requestPointerLock?.({ unadjustedMovement: true });
+  if (request && typeof request.catch === "function") request.catch(() => canvas.requestPointerLock()?.catch?.(() => {}));
 }
 
 function beginCountdown() {
   settings = readSettings();
+  try {
+    localStorage.setItem(SENS_KEY, String(settings.sens));
+  } catch {
+    // Storage blocked: the sensitivity lasts for this visit only.
+  }
   round = start(settings.radius, settings.seconds);
   hitTimes = [];
-  effects = [];
-  prev = null;
+  clearEffects();
+  prevAngle = null;
   carry = 0;
+  yaw = 0;
+  pitch = 0;
+  target.visible = false;
   countdownEnds = performance.now() + 2400;
+  lockPointer();
   renderHud();
   show("countdown");
 }
@@ -117,6 +202,7 @@ function beginPlay() {
 }
 
 function finish() {
+  target.visible = false;
   const before = readRecord(settings);
   const isRecord = round.score > before;
   if (isRecord) writeRecord(settings, round.score);
@@ -135,37 +221,67 @@ function finish() {
   show("results");
 }
 
+function quit() {
+  round = null;
+  target.visible = false;
+  clearEffects();
+  show("menu");
+}
+
 // ---------- the round ----------
 
 function randomInt(low, high) {
   return low + Math.floor(Math.random() * (high - low + 1));
 }
 
+function directionTo(x, y, z) {
+  const length = Math.hypot(x, y, z);
+  return { x: x / length, y: y / length, z: z / length };
+}
+
 function placeTarget(now) {
-  const r = round.radius;
-  let x = 0;
-  let y = 0;
-  for (let attempt = 0; attempt < 12; attempt++) {
-    x = randomInt(r, ARENA_W - r);
-    y = randomInt(r, ARENA_H - r);
-    if (!prev || Math.hypot(x - prev.x, y - prev.y) >= MIN_GAP) break;
+  let dm = null;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    dm = { x: randomInt(-25, 25), y: randomInt(-12, 12), z: randomInt(-90, -60) };
+    if (!prevAngle) break;
+    const d = directionTo(dm.x, dm.y, dm.z);
+    const angle = Math.acos(Math.min(1, d.x * prevAngle.x + d.y * prevAngle.y + d.z * prevAngle.z));
+    if (angle >= MIN_GAP) break;
   }
-  round = spawn(round, x, y);
-  prev = { x, y };
+  round = spawn(round, dm.x, dm.y, dm.z);
+  prevAngle = directionTo(dm.x, dm.y, dm.z);
+  target.position.set(round.targetX / 1000, round.targetY / 1000, round.targetZ / 1000);
+  target.visible = true;
   spawnedAt = now;
 }
 
-function fire(ux, uy, now) {
+/**
+ * The view's direction as `shoot` takes it: (dx, dy) across for 500 forward.
+ * A view past the range `shoot` covers (about 31° sideways, 21° up or down) is
+ * held at its edge, which is still well outside every target, so it stays a miss.
+ */
+function aimVector() {
+  const cp = Math.cos(pitch);
+  const f = { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
+  const k = 500 / -f.z; // f.z < 0: yaw and pitch are limited to less than 90°
+  const clamp = (v, limit) => Math.min(limit, Math.max(-limit, Math.round(v)));
+  return { x: clamp(f.x * k, 300), y: clamp(f.y * k, 200) };
+}
+
+function fire(now) {
   if (round.phase !== "running" || round.shots >= 1000000) return;
   const before = round;
   const worth = nextHitPoints(round);
-  round = shoot(round, ux, uy);
+  const d = aimVector();
+  round = shoot(round, d.x, d.y);
   if (round.hits > before.hits) {
     hitTimes.push(now - spawnedAt);
-    effects.push({ kind: "hit", x: before.targetX, y: before.targetY, r: before.radius, at: now, points: worth });
+    els.crosshair.dataset.hit = "true";
+    effects.push({ kind: "hit", at: now, floater: floater(`+${worth}`) });
     placeTarget(now);
   } else {
-    effects.push({ kind: "miss", x: ux, y: uy, at: now });
+    els.crosshair.dataset.miss = "true";
+    effects.push({ kind: "miss", at: now });
   }
   renderHud();
 }
@@ -200,116 +316,54 @@ function renderHud() {
 
 const easeOut = (t) => 1 - Math.pow(2, -10 * Math.min(Math.max(t, 0), 1));
 
-function resize() {
-  const dpr = window.devicePixelRatio || 1;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const availH = h - HUD_SPACE - 28;
-  const s = Math.max(0.2, Math.min((w - 48) / ARENA_W, availH / ARENA_H));
-  view = { s, ox: (w - ARENA_W * s) / 2, oy: HUD_SPACE + (availH - ARENA_H * s) / 2, w, h, dpr };
+function floater(text) {
+  const el = document.createElement("div");
+  el.className = "floater num";
+  el.textContent = text;
+  els.floaters.append(el);
+  return el;
 }
 
-function toUnits(clientX, clientY) {
-  return { x: (clientX - view.ox) / view.s, y: (clientY - view.oy) / view.s };
+function clearEffects() {
+  for (const e of effects) {
+    e.floater?.remove();
+  }
+  effects = [];
+  delete els.crosshair.dataset.miss;
+  delete els.crosshair.dataset.hit;
+}
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const half = Math.tan(((H_FOV / 2) * Math.PI) / 180);
+  camera.fov = (2 * Math.atan(half / camera.aspect) * 180) / Math.PI;
+  camera.updateProjectionMatrix();
 }
 
 function draw(now) {
-  const { s, ox, oy, dpr } = view;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, view.w, view.h);
+  camera.rotation.set(pitch, yaw, 0);
 
-  // The range: a slightly lifted floor with a hairline edge.
-  ctx.fillStyle = "#11141a";
-  ctx.fillRect(ox, oy, ARENA_W * s, ARENA_H * s);
-  ctx.strokeStyle = "#232a35";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(ox + 0.5, oy + 0.5, ARENA_W * s - 1, ARENA_H * s - 1);
+  if (target.visible) target.scale.setScalar((round.radius / 1000) * (0.72 + 0.28 * easeOut((now - spawnedAt) / 140)));
 
-  if (!round) return;
-  ctx.save();
-  ctx.translate(ox, oy);
-  ctx.scale(s, s);
-
-  if (screen === "playing" && round.hasTarget) {
-    const grow = 0.72 + 0.28 * easeOut((now - spawnedAt) / 140);
-    drawTarget(round.targetX, round.targetY, round.radius * grow, 1);
-  }
-
-  effects = effects.filter((e) => now - e.at < 600);
-  for (const e of effects) {
-    const t = (now - e.at) / (e.kind === "hit" ? 260 : 320);
-    if (e.kind === "hit") {
-      if (t < 1) {
-        ctx.strokeStyle = `rgba(255, 122, 77, ${1 - t})`;
-        ctx.lineWidth = 3 / s + 2 * (1 - t);
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.r * (1 + 0.7 * easeOut(t)), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      const lt = (now - e.at) / 600;
-      ctx.fillStyle = `rgba(232, 236, 241, ${1 - lt})`;
-      ctx.font = `700 ${18}px "Barlow Condensed", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText(`+${e.points}`, e.x, e.y - e.r - 8 - 22 * easeOut(lt));
-    } else if (t < 1) {
-      ctx.strokeStyle = `rgba(138, 148, 163, ${0.9 * (1 - t)})`;
-      ctx.lineWidth = 1.5 / s;
-      const k = 5;
-      ctx.beginPath();
-      ctx.moveTo(e.x - k, e.y - k);
-      ctx.lineTo(e.x + k, e.y + k);
-      ctx.moveTo(e.x + k, e.y - k);
-      ctx.lineTo(e.x - k, e.y + k);
-      ctx.stroke();
+  effects = effects.filter((e) => {
+    const t = (now - e.at) / (e.kind === "hit" ? 260 : 160);
+    if (e.kind === "miss") {
+      if (t >= 1) delete els.crosshair.dataset.miss;
+      return t < 1;
     }
-  }
-  ctx.restore();
+    if (t >= 1 && e === effects.findLast((f) => f.kind === "hit")) delete els.crosshair.dataset.hit;
+    const lt = (now - e.at) / 600;
+    e.floater.style.opacity = String(1 - lt);
+    e.floater.style.transform = `translate(-50%, ${-54 - 26 * easeOut(lt)}px)`;
+    if (lt >= 1) e.floater.remove();
+    return lt < 1;
+  });
 
-  if (screen === "playing" && pointer.inside) drawCrosshair(pointer.x, pointer.y);
-}
-
-function drawTarget(x, y, r, alpha) {
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = "#ff5b2e";
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#ffb199";
-  ctx.lineWidth = Math.max(1.5, r * 0.08);
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = "#ffe3d9";
-  ctx.beginPath();
-  ctx.arc(x, y, Math.max(2, r * 0.16), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-function drawCrosshair(x, y) {
-  const gap = 5;
-  const len = 9;
-  const segments = [
-    [x - gap - len, y, x - gap, y],
-    [x + gap, y, x + gap + len, y],
-    [x, y - gap - len, x, y - gap],
-    [x, y + gap, x, y + gap + len],
-  ];
-  ctx.lineCap = "round";
-  for (const [color, width] of [["rgba(5, 6, 8, 0.85)", 4], ["#e8ecf1", 2]]) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    for (const [a, b, c, d] of segments) {
-      ctx.moveTo(a, b);
-      ctx.lineTo(c, d);
-    }
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#e8ecf1";
-  ctx.fillRect(x - 1, y - 1, 2, 2);
+  renderer.render(scene, camera);
 }
 
 function frame(now) {
@@ -328,30 +382,36 @@ function frame(now) {
 
 // ---------- input ----------
 
-canvas.addEventListener("pointerdown", (event) => {
-  if (screen !== "playing" || event.button !== 0) return;
-  event.preventDefault();
-  const u = toUnits(event.clientX, event.clientY);
-  const x = Math.round(u.x);
-  const y = Math.round(u.y);
-  if (x < 0 || x > ARENA_W || y < 0 || y > ARENA_H) return; // outside the range: not a shot
-  fire(x, y, performance.now());
+window.addEventListener("mousemove", (event) => {
+  if (screen !== "playing" && screen !== "countdown") return;
+  const step = (settings.sens * Math.PI) / 180;
+  yaw = Math.min(YAW_LIMIT, Math.max(-YAW_LIMIT, yaw - event.movementX * step));
+  pitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, pitch - event.movementY * step));
 });
 
-window.addEventListener("pointermove", (event) => {
-  pointer = { x: event.clientX, y: event.clientY, inside: true };
+window.addEventListener("mousedown", (event) => {
+  if (screen !== "playing" || event.button !== 0) return;
+  event.preventDefault();
+  if (!locked) lockPointer();
+  fire(performance.now());
 });
-document.addEventListener("pointerleave", () => {
-  pointer.inside = false;
+
+document.addEventListener("pointerlockchange", () => {
+  const now = document.pointerLockElement === canvas;
+  // Esc releases the lock before the page sees the key, so losing it ends the round.
+  if (locked && !now && (screen === "playing" || screen === "countdown")) quit();
+  locked = now;
 });
+
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
 els.form.addEventListener("submit", (event) => {
   event.preventDefault();
   beginCountdown();
 });
-els.form.addEventListener("change", () => {
+els.form.addEventListener("input", () => {
   settings = readSettings();
+  showSensitivity();
   showMenuRecord();
 });
 els.again.addEventListener("click", beginCountdown);
@@ -359,14 +419,17 @@ els.change.addEventListener("click", () => show("menu"));
 
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && (screen === "playing" || screen === "countdown")) {
-    round = null;
-    show("menu");
+    quit();
   } else if (event.key === " " && screen === "results" && document.activeElement === document.body) {
     event.preventDefault();
     beginCountdown();
   }
 });
 
+const savedSens = readSensitivity();
+if (savedSens !== null) els.sens.value = String(savedSens);
+settings = readSettings();
+showSensitivity();
 window.addEventListener("resize", resize);
 resize();
 show("menu");

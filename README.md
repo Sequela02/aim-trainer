@@ -26,6 +26,28 @@ picks random target positions and keeps time. It is not proved: every change to
 the round goes through the generated machine, whose functions refuse a call
 that breaks the rules' preconditions.
 
+## space3d
+
+[`rules/space3d.accord`](rules/space3d.accord) is integer 3D math in millimetres
+for a 3D version of the trainer: `Vec3`, squared lengths, and `ray_hits_sphere`,
+whether a shot from the eye along a direction passes within a target's radius.
+Every product is proved to fit `i64`. The contract proves that an eye inside the
+sphere hits and that a sphere behind the eye misses; the case of a sphere ahead
+is checked by examples only, and declared `open when`, because the full condition
+makes Z3 run out of time.
+
+### Gaps found in Accord
+
+What this project needed and Accord did not offer, as of `7b1a6fe`:
+
+- `accord build` refuses imports between packages, so `space3d` is a file in the
+  same folder rather than a package of its own.
+- `accord build` refuses a `requires` that calls a spec function, so the bounds
+  are written out in each `requires`.
+- An `ensures` equating degree-4 products (squared lengths times squared lengths)
+  times out in Z3, even when the body has the same shape.
+- No number type other than integers, and no division.
+
 ## Build
 
 You need Node.js 23.2 or later and a built checkout of Accord with its solvers

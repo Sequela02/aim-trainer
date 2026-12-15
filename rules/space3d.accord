@@ -1,0 +1,89 @@
+/// A point or a direction in the arena, in millimetres.
+pub record Vec3 {
+    x: i64,
+    y: i64,
+    z: i64,
+}
+
+// The arena is a box 20 m from the origin on every axis, so a vector between two of
+// its points has no component past 40 m. A shot's direction has no component past
+// 1000 and is not zero.
+
+/// The squared length of a vector between two points of the world.
+pub fn span_squared(a: Vec3) -> i64
+    requires -40000 <= a.x and a.x <= 40000 and -40000 <= a.y and a.y <= 40000 and -40000 <= a.z and a.z <= 40000
+    ensures 0 <= result and result <= 4800000000
+    ensures result == norm(a: a)
+{
+    a.x * a.x + a.y * a.y + a.z * a.z
+}
+
+/// The squared length of a shot's direction.
+pub fn aim_squared(d: Vec3) -> i64
+    requires -1000 <= d.x and d.x <= 1000 and -1000 <= d.y and d.y <= 1000 and -1000 <= d.z and d.z <= 1000 and not (d.x == 0 and d.y == 0 and d.z == 0)
+    ensures 1 <= result and result <= 3000000
+    ensures result == norm(a: d)
+{
+    d.x * d.x + d.y * d.y + d.z * d.z
+}
+
+/// How far `to` runs along the direction `d`, scaled by `d`'s length.
+pub fn along(to: Vec3, d: Vec3) -> i64
+    requires -40000 <= to.x and to.x <= 40000 and -40000 <= to.y and to.y <= 40000 and -40000 <= to.z and to.z <= 40000
+    requires -1000 <= d.x and d.x <= 1000 and -1000 <= d.y and d.y <= 1000 and -1000 <= d.z and d.z <= 1000 and not (d.x == 0 and d.y == 0 and d.z == 0)
+    ensures -120000000 <= result and result <= 120000000
+    ensures result == dot(a: to, b: d)
+{
+    to.x * d.x + to.y * d.y + to.z * d.z
+}
+
+/// The squared length of a vector.
+pub spec fn norm(a: Vec3) -> i64
+{
+    a.x * a.x + a.y * a.y + a.z * a.z
+}
+
+/// The dot product of two vectors.
+pub spec fn dot(a: Vec3, b: Vec3) -> i64
+{
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+/// The hit condition as geometry. With `to` from the eye to the centre, the shot hits
+/// when the eye is inside the sphere, or when the centre is ahead (`to · d >= 0`) and
+/// its squared distance from the shot's line, `|to|² - (to · d)² / |d|²`, is at most
+/// `radius²`. Both sides of that test are multiplied by `|d|²`, so it needs no division.
+pub spec fn shot_hits(to: Vec3, d: Vec3, radius: i64) -> Bool
+{
+    norm(a: to) <= radius * radius
+        or (dot(a: to, b: d) >= 0 and norm(a: to) * norm(a: d) - dot(a: to, b: d) * dot(a: to, b: d) <= radius * radius * norm(a: d))
+}
+
+/// Whether a shot from `eye` along `direction` passes within `radius` of `center`.
+///
+/// The contract proves the two easy cases: the eye inside the sphere hits, and a
+/// sphere behind the eye misses. When the sphere is ahead, the result is the line
+/// test in `shot_hits`, which the examples check but no proof covers yet: stating
+/// `result == shot_hits(...)` makes Z3 run out of time (as of Accord 7b1a6fe), so
+/// that case is declared open until Accord can prove it.
+pub fn ray_hits_sphere(eye: Vec3, direction: Vec3, center: Vec3, radius: i64) -> Bool
+    requires -20000 <= eye.x and eye.x <= 20000 and -20000 <= eye.y and eye.y <= 20000 and -20000 <= eye.z and eye.z <= 20000
+    requires -20000 <= center.x and center.x <= 20000 and -20000 <= center.y and center.y <= 20000 and -20000 <= center.z and center.z <= 20000
+    requires -1000 <= direction.x and direction.x <= 1000 and -1000 <= direction.y and direction.y <= 1000 and -1000 <= direction.z and direction.z <= 1000 and not (direction.x == 0 and direction.y == 0 and direction.z == 0)
+    requires 1 <= radius and radius <= 2000
+    ensures norm(a: Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }) <= radius * radius implies result
+    ensures (norm(a: Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }) > radius * radius and dot(a: Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }, b: direction) < 0) implies not result
+    open when norm(a: Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }) > radius * radius and dot(a: Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }, b: direction) >= 0
+{
+    let to = Vec3 { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z }
+    let near = span_squared(a: to)
+    let ahead = along(to: to, d: direction)
+    let reach = aim_squared(d: direction)
+    near <= radius * radius or (ahead >= 0 and near * reach - ahead * ahead <= radius * radius * reach)
+}
+
+example ray_hits_sphere(eye: Vec3 { x: 0, y: 1600, z: 0 }, direction: Vec3 { x: 0, y: 0, z: -1000 }, center: Vec3 { x: 0, y: 1600, z: -10000 }, radius: 300) == true
+example ray_hits_sphere(eye: Vec3 { x: 0, y: 1600, z: 0 }, direction: Vec3 { x: 0, y: 0, z: 1000 }, center: Vec3 { x: 0, y: 1600, z: -10000 }, radius: 300) == false
+example ray_hits_sphere(eye: Vec3 { x: 0, y: 1600, z: 0 }, direction: Vec3 { x: 30, y: 0, z: -1000 }, center: Vec3 { x: 0, y: 1600, z: -10000 }, radius: 300) == true
+example ray_hits_sphere(eye: Vec3 { x: 0, y: 1600, z: 0 }, direction: Vec3 { x: 31, y: 0, z: -1000 }, center: Vec3 { x: 0, y: 1600, z: -10000 }, radius: 300) == false
+example ray_hits_sphere(eye: Vec3 { x: 0, y: 0, z: 0 }, direction: Vec3 { x: 1, y: 0, z: 0 }, center: Vec3 { x: 100, y: 0, z: 0 }, radius: 200) == true
